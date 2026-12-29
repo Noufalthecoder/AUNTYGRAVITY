@@ -1,0 +1,60 @@
+// Night, lightning, ghosts, bats and dead trees for the haunted water park.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = THREE.MathUtils.clamp, mix = THREE.MathUtils.lerp;
+const NOISE = 'float h(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5);} float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}';
+
+export function deadTree(seed = 1) {
+  let s = seed * 97.13; const rnd = () => { s = (s * 16807 + 11) % 2147483647; return (s % 10007) / 10007; }, out = [];
+  const grow = (p, d, len, r, k) => { const q = p.clone().addScaledVector(d, len), g = new THREE.CylinderGeometry(r * 0.62, r, len, k > 2 ? 7 : 4, 1, true); g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d)); const m = p.clone().add(q).multiplyScalar(0.5); g.translate(m.x, m.y, m.z); out.push(g); if (k > 0) for (let i = 0; i < (k > 2 ? 3 : 2); i++) grow(q, d.clone().add(V(rnd() - 0.5, rnd() * 0.35 - 0.12, rnd() - 0.5).multiplyScalar(1.7)).normalize(), len * (0.62 + rnd() * 0.2), r * 0.6, k - 1); };
+  grow(V(), V(0.05, 1, 0.03).normalize(), 2.1, 0.24, 4); return mergeGeometries(out);
+}
+export function grave() { const a = new THREE.BoxGeometry(0.7, 0.8, 0.16); a.translate(0, 0.4, 0); const b = new THREE.CylinderGeometry(0.35, 0.35, 0.16, 16, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2); b.translate(0, 0.8, 0); return mergeGeometries([a, b]); }
+
+// ghosts, glowing eyes, skull faces and candle flames: all flat cards that face you, drawn in one call
+export class Spirits {
+  constructor(N = 90) {
+    this.N = N; this.list = []; const g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv); this.p = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3); this.i = new THREE.InstancedBufferAttribute(new Float32Array(N * 4), 4); this.p.setUsage(THREE.DynamicDrawUsage); this.i.setUsage(THREE.DynamicDrawUsage); g.setAttribute('iP', this.p); g.setAttribute('iI', this.i); g.instanceCount = 0; this.g = g; this.uT = { value: 0 };
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { uT: this.uT }, vertexShader: 'attribute vec3 iP; attribute vec4 iI; varying vec2 q; varying vec4 vI; void main(){ q=position.xy*2.; vI=iI; vec4 m=viewMatrix*vec4(iP,1.); m.xy+=position.xy*iI.x*vec2(1.,iI.y<.5?1.35:1.); gl_Position=projectionMatrix*m; }',
+      fragmentShader: `uniform float uT; varying vec2 q; varying vec4 vI; ${NOISE} float el(vec2 p,vec2 r){return length(p/r)-1.;}
+      void main(){ float K=vI.y, t=uT+vI.z*17., a=0.; vec3 c=vec3(0.);
+        if(K<.5){ vec2 p=q; p.x+=.07*sin(p.y*4.+t*3.)*(1.-p.y)*.6; float w=mix(.50,.62,smoothstep(.2,-.9,p.y)), top=el(p-vec2(0.,.42),vec2(.48,.48)), b=max(abs(p.x)-w*.95,p.y-.42); float hem=-.72+.16*sin(p.x*13.+t*4.)+.22*n(vec2(p.x*5.+t,t*.6)); float d=min(top,b*2.2); float body=smoothstep(.06,-.12,d)*smoothstep(hem-.10,hem+.22,p.y); d+=.10*(n(p*5.+t)-.5); float fold=n(vec2(p.x*7.+sin(p.y*3.+t),p.y*1.2+t*.5)); c=mix(vec3(.10,.17,.20),vec3(.66,.80,.78),fold*.55+.30*smoothstep(-.6,.9,p.y)); float jt=.03*sin(t*23.)*step(.7,fract(t*.9)); float o=min(el(p-vec2(-.16+jt,.47),vec2(.085,.19)),el(p-vec2(.17+jt,.44),vec2(.095,.16))); float m=el(p-vec2(jt,-.06),vec2(.115,.34+.10*sin(t*5.))); float hole=smoothstep(.12,-.12,min(o,m)); c=mix(c,vec3(.01,.0,.02),hole); c+=vec3(2.6,.05,.02)*smoothstep(.038,.0,min(length(p-vec2(-.17,.47)),length(p-vec2(.17,.47)))); a=body*(.42+.40*smoothstep(-.7,.5,p.y)); a=max(a,.30*exp(-max(d,0.)*5.)*smoothstep(-.95,-.3,p.y)); }
+        else if(K<1.5){ vec2 p=vec2(abs(q.x)-.46,q.y-.25*(abs(q.x)-.46)); float bl=smoothstep(.0,.06,abs(sin(t*.7))-.04); float d=el(p,vec2(.34,.20*bl+.004)); float s=el(p,vec2(.05,.18)); c=vec3(2.2,.35,.03)*(1.-.6*smoothstep(-1.,0.,d)); c=mix(c,vec3(0.),smoothstep(.1,-.1,s)); a=smoothstep(.08,-.08,d)*bl; a=max(a,.35*exp(-max(d,0.)*2.6)*bl); }
+        else if(K<2.5){ vec2 p=q; float sk=min(el(p-vec2(0.,.18),vec2(.66,.70)),max(abs(p.x)-.36,abs(p.y+.55)-.30)); float o=min(el(p-vec2(-.27,.12),vec2(.20,.22)),el(p-vec2(.27,.12),vec2(.20,.22))); float ns=max(abs(p.x)*1.8-(.02-p.y)*.55-.06,abs(p.y+.17)-.12); float th=smoothstep(.03,.0,abs(fract(p.x*6.)-.5)*.16)*step(abs(p.y+.62),.18)*step(abs(p.x),.34); float gap=smoothstep(.05,.0,abs(p.y+.62+.02*sin(p.x*9.))); c=vec3(.86,.82,.66)*(.55+.5*n(p*6.))*(1.-.5*length(p)); float hole=max(smoothstep(.1,-.1,o),smoothstep(.03,-.03,ns)); hole=max(hole,max(th,gap*step(abs(p.x),.34))); c=mix(c,vec3(.02,.0,.0),hole); c+=vec3(3.,.2,.02)*smoothstep(.12,.0,min(length(p-vec2(-.27,.10)),length(p-vec2(.27,.10)))); a=smoothstep(.04,-.04,sk); a=max(a,.35*exp(-max(sk,0.)*5.)); c=mix(vec3(.5,.05,.02),c,step(sk,.02)); }
+        else { float f=.75+.25*n(vec2(t*7.,1.)); vec2 p=q; p.x+=.08*sin(t*9.+p.y*4.)*max(0.,p.y); float d=length(p*vec2(2.6-p.y*.9,1.5)+vec2(0.,.2)); c=mix(vec3(3.,1.1,.18),vec3(3.,2.4,1.2),smoothstep(.3,.0,d)); a=smoothstep(.42,.12,d)*f; a=max(a,.40*exp(-length(q)*3.2)*f); }
+        gl_FragColor=vec4(c,a*vI.w); if(gl_FragColor.a<.004) discard;
+#include <tonemapping_fragment>
+#include <colorspace_fragment>
+}` })); this.mesh.frustumCulled = false; this.mesh.renderOrder = 6;
+  }
+  add(o) { const s = { pos: V(), size: 1, kind: 0, seed: Math.random(), alpha: 1, on: null, ...o }; s.home = s.pos.clone(); this.list.push(s); return s; }
+  // something flies straight into your face
+  lunge(kind = 0) { this.list = this.list.filter((s) => !s.rush); this.add({ kind, size: kind === 2 ? 2.4 : 3, rush: 0.75, off: V((Math.random() - 0.5) * 0.8, (Math.random() - 0.5) * 0.4, 0) }); }
+  update(dt, t, cam, where) {
+    this.uT.value = t; let k = 0; const f = V(0, 0, -1).applyQuaternion(cam.quaternion), r = V(1, 0, 0).applyQuaternion(cam.quaternion), u = V(0, 1, 0).applyQuaternion(cam.quaternion);
+    for (let j = this.list.length; j--;) { const s = this.list[j]; if (s.rush !== undefined) { s.rush -= dt; if (s.rush <= 0) { this.list.splice(j, 1); continue; } const d = 0.5 + 15 * Math.pow(s.rush / 0.75, 1.5); s.pos.copy(cam.position).addScaledVector(f, d).addScaledVector(r, s.off.x * Math.min(1, d * 0.4)).addScaledVector(u, s.off.y); s.a = clamp((0.75 - s.rush) * 8, 0, 1); }
+      else { if (s.where !== where) continue; const D = s.home.distanceTo(cam.position); if (D > (s.far ?? 90)) continue; if (s.kind === 0) { const w = t * 0.7 + s.seed * 20, near = clamp(1 - D / 16, 0, 1); s.pos.copy(s.home).add(V(Math.sin(w) * 1.4, Math.sin(w * 1.7) * 0.7, Math.cos(w * 0.8) * 1.4)).lerp(cam.position, near * 0.55); } s.a = s.alpha * clamp((D - 1) * 0.6, 0, 1); }
+      if (k >= this.N) break; this.p.setXYZ(k, s.pos.x, s.pos.y, s.pos.z); this.i.setXYZW(k, s.size, s.kind, s.seed, s.a); k++; }
+    this.g.instanceCount = k; this.p.needsUpdate = this.i.needsUpdate = true;
+  }
+}
+
+export function bats(center, N = 46) {
+  const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0.22, 0, 0, -0.2, 0.75, 0, 0.05, 0.75, 0, 0.05, 0, 0, -0.2, 0.62, 0, -0.26, 0, 0, 0.22, -0.75, 0, 0.05, 0, 0, -0.2, -0.75, 0, 0.05, -0.62, 0, -0.26, 0, 0, -0.2], 3)); const a = new Float32Array(N * 4); for (let i = 0; i < N; i++) a.set([7 + Math.random() * 26, Math.random() * 6.28, 18 + Math.random() * 55, (0.25 + Math.random() * 0.5) * (i % 2 ? 1 : -1)], i * 4); g.setAttribute('iA', new THREE.InstancedBufferAttribute(a, 4));
+  const uT = { value: 0 }, m = new THREE.Mesh(g, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uT, uC: { value: center } }, vertexShader: 'attribute vec4 iA; uniform float uT; uniform vec3 uC; void main(){ float a=iA.y+uT*iA.w, s=sign(iA.w); vec3 p=position; p.y+=abs(p.x)*sin(uT*15.+iA.y*9.)*.9; p*=1.15; vec3 f=vec3(-sin(a)*s,0.,cos(a)*s), r=vec3(f.z,0.,-f.x); vec3 w=uC+vec3(cos(a)*iA.x,iA.z+2.*sin(uT*1.3+iA.y*5.),sin(a)*iA.x)+r*p.x+vec3(0.,p.y,0.)+f*p.z; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }', fragmentShader: 'void main(){ gl_FragColor=vec4(.006,.004,.012,1.); }' })); m.frustumCulled = false; m.update = (t) => { uT.value = t; }; return m;
+}
+
+export function buildNight(scene, center) {
+  const G = new THREE.Group(); scene.add(G); const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); let g = x.createRadialGradient(128, 128, 60, 128, 128, 128); g.addColorStop(0, 'rgba(255,120,70,.55)'); g.addColorStop(1, 'rgba(255,60,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); x.beginPath(); x.arc(128, 128, 66, 0, 7); x.fillStyle = '#ffd9b0'; x.fill(); x.clip(); for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(150,70,50,${0.08 + Math.random() * 0.16})`; x.beginPath(); x.arc(70 + Math.random() * 116, 70 + Math.random() * 116, 4 + Math.random() * 18, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const moon = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, fog: false, transparent: true, depthWrite: false, toneMapped: false })); moon.scale.setScalar(150); moon.renderOrder = -1; G.add(moon);
+  const bolt = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xdfe8ff, side: THREE.DoubleSide, fog: false, toneMapped: false })); bolt.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(60 * 9), 3)); bolt.frustumCulled = false; bolt.visible = false; G.add(bolt);
+  const strike = (cam) => { const f = V(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize(), a = Math.atan2(f.x, f.z) + (Math.random() - 0.5) * 1.3, o = V(cam.position.x + Math.sin(a) * 190, cam.position.y + 95, cam.position.z + Math.cos(a) * 190), r = V(Math.cos(a), 0, -Math.sin(a)), p = bolt.geometry.attributes.position; let n = 0; const seg = (A, B, w) => { if (n > 174) return; for (const [q, s] of [[A, -1], [A, 1], [B, -1], [B, -1], [A, 1], [B, 1]]) p.setXYZ(n++, q.x + r.x * w * s, q.y, q.z + r.z * w * s); }; let q = o; for (let i = 0; i < 20; i++) { const b = q.clone().addScaledVector(r, (Math.random() - 0.5) * 15).add(V(0, -8.5, 0)); seg(q, b, 0.75 - i * 0.025); if (i % 6 === 4) { let z = b; for (let j = 0; j < 3; j++) { const y = z.clone().addScaledVector(r, (Math.random() - 0.5) * 24).add(V(0, -6, 0)); seg(z, y, 0.28); z = y; } } q = b; } for (; n < 180; n++) p.setXYZ(n, 0, -999, 0); p.needsUpdate = true; };
+  const fogDay = scene.fog.color.clone(), fogN = new THREE.Color(0x0a0f1c), sunDay = new THREE.Color(0xffffff), sunN = new THREE.Color(0x86a6ff), B = bats(center); G.add(B);
+  return { k: 0, flash: 0, next: 4, moon, bats: B,
+    // k: how dark the night is; call after the normal sky has been set
+    apply(dt, time, cam, goal, sun, inside, thunder) {
+      if (this.sun0 === undefined) { this.sun0 = sun.color.clone(); } this.k = goal === 0 ? 0 : this.k + (goal - this.k) * (1 - Math.exp(-dt * 2.2)); const k = this.k; G.visible = k > 0.02; if (!G.visible) { sun.color.copy(this.sun0); scene.fog.color.copy(fogDay); this.flash = 0; return; }
+      this.next -= dt; if (this.next < 0 && k > 0.4) { this.next = 4.5 + Math.random() * 6; this.fl = 0.5; if (!inside) { strike(cam); bolt.visible = true; } thunder(inside ? 0.35 : 1); } this.fl = Math.max(0, (this.fl ?? 0) - dt); const p = 0.5 - this.fl; this.flash = this.fl > 0 ? (inside ? 0 : 1) * Math.max(Math.exp(-p * 22), 0.8 * Math.exp(-Math.pow((p - 0.17) * 16, 2)), 0) : 0; if (this.fl < 0.26) bolt.visible = false;
+      scene.backgroundIntensity *= mix(1, 0.10, k) + this.flash * 0.65 * k; scene.fog.near = mix(scene.fog.near, 14, k); scene.fog.far = mix(scene.fog.far, 330, k); scene.fog.color.copy(fogDay).lerp(fogN, k); if (this.flash > 0) scene.fog.color.lerp(sunDay, this.flash * 0.25); sun.color.copy(this.sun0).lerp(sunN, k); moon.position.copy(cam.position).add(V(-150, 105, 300)); moon.material.opacity = k * (inside ? 0 : 1); B.visible = !inside; B.update(time);
+    } };
+}
